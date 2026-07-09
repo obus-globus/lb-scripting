@@ -1,9 +1,11 @@
-// @ts-nocheck
+// @ts-check
 //
-// NB: @ts-nocheck (the other examples are @ts-check). This script works purely
-// through runtime reflection on PRIVATE theme internals - below the typed API -
-// so type-checking it would mean casting the whole reflection surface to `any`,
-// which checks nothing. See the mechanism notes below.
+// This script is @ts-check'd like the other examples, but note the `any` casts on
+// its reflection surface: the `ReflectionUtil` calls, the reflected `component`
+// handle, `Tweak.class` (the `.class` host accessor isn't in the typed API), and
+// the reflection helpers' params - these genuinely operate below the type system.
+// Everything else - the script skeleton, buildComponent, the overlayRender
+// drawing, chat - is fully typed and checked.
 // ===========================================================================
 // hud-inject.js  -  add a custom element to the LiquidBounce HUD editor
 //                   from a userscript, at runtime, no client patch.
@@ -41,7 +43,7 @@
     var DESCRIPTION    = "A HUD element registered from a userscript.";
     var TAG            = "§8[§bHudInject§8]§r ";
 
-    function chat(m) { try { Client.displayChatMessage(TAG + m); } catch (e) { /* pre-init */ } }
+    function chat(/** @type {string} */ m) { try { Client.displayChatMessage(TAG + m); } catch (e) { /* pre-init */ } }
 
     // Resolve the classes we need up front.
     var ThemeManager = Java.type("net.ccbluex.liquidbounce.integration.theme.ThemeManager");
@@ -56,8 +58,15 @@
     var ArrayReflect = Java.type("java.lang.reflect.Array");
     var LinkedHashMap = Java.type("java.util.LinkedHashMap");
 
-    // The component instance we register (shared with the render handler).
-    var component = null;
+    // ReflectionUtil is typed, but its `invokeMethod(obj, name, args[])` models the
+    // trailing varargs as an array, while we (and the LB KDoc examples) call it with
+    // spread args - so alias it as `any` for @ts-check. (Removable once the generator
+    // emits Kotlin varargs as TS rest params `...args`.)
+    var RU = /** @type {any} */ (ReflectionUtil);
+
+    // The component instance we register (shared with the render handler); reflected/
+    // dynamic surface, so typed loosely.
+    var component = /** @type {any} */ (null);
 
     // Build a fresh WebHudComponent. Anchored top-right by default; the editor
     // then owns its position via this Alignment tree.
@@ -66,7 +75,7 @@
             COMPONENT_NAME,
             false,                                          // starts disabled (added via the drawer)
             new Alignment(AxisX.RIGHT, 6, AxisY.TOP, 6),    // offsets are Int px
-            ArrayReflect.newInstance(Tweak.class, 0),       // HudComponentTweak[0]
+            ArrayReflect.newInstance((/** @type {any} */ (Tweak)).class, 0),       // HudComponentTweak[0]
             ArrayReflect.newInstance(JsonObject.class, 0),  // JsonObject[0]  (no theme values)
             DESCRIPTION
         );
@@ -74,27 +83,27 @@
 
     // Reflect a private instance field's value, going through ReflectionUtil so
     // the actual Field.get runs Kotlin-side (GraalJS blocks it from JS).
-    function getField(obj, cls, fieldName) {
-        var f = ReflectionUtil.invokeMethod(cls, "getDeclaredField", fieldName);
-        ReflectionUtil.invokeMethod(f, "setAccessible", true);
-        return { field: f, value: ReflectionUtil.invokeMethod(f, "get", obj) };
+    function getField(/** @type {any} */ obj, /** @type {any} */ cls, /** @type {string} */ fieldName) {
+        var f = RU.invokeMethod(cls, "getDeclaredField", fieldName);
+        RU.invokeMethod(f, "setAccessible", true);
+        return { field: f, value: RU.invokeMethod(f, "get", obj) };
     }
-    function setField(field, obj, value) {
-        ReflectionUtil.invokeMethod(field, "set", obj, value);
+    function setField(/** @type {any} */ field, /** @type {any} */ obj, /** @type {any} */ value) {
+        RU.invokeMethod(field, "set", obj, value);
     }
 
     // Register the component into the active theme. Idempotent + returns false
     // if the theme isn't loaded yet (so the caller can retry).
     function inject() {
-        var theme = ThemeManager.INSTANCE.getTheme();
+        var theme = ThemeManager.INSTANCE.theme;
         if (theme == null) return false;
-        var themeClass = ReflectionUtil.invokeMethod(theme, "getClass");
+        var themeClass = RU.invokeMethod(theme, "getClass");
 
         // Skip if we've already registered (e.g. on a script reload).
         var factories = getField(theme, themeClass, "componentFactories");
         if (factories.value != null && factories.value.containsKey(COMPONENT_NAME)) {
             // Re-grab the live instance so render + toggle keep working.
-            var comps = theme.getComponents();
+            var comps = /** @type {any} */ (theme.components);   // Java List; used via .size()/.get()
             for (var i = 0; i < comps.size(); i++) {
                 if (comps.get(i).getName() == COMPONENT_NAME) { component = comps.get(i); break; }
             }
