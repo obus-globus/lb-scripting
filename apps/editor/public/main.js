@@ -153,6 +153,67 @@ async function checkVersion() {
   finally { if (timer) clearTimeout(timer); }
 }
 
+// ---------------------------------------------------------------- welcome / help
+// A small, dependency-free Markdown → HTML renderer for the README shown in the
+// help overlay. Handles what our README uses: headings, code fences, inline code,
+// bold, links/images, tables, lists, blockquotes, hr, paragraphs. Everything is
+// HTML-escaped first, so a README can never inject markup.
+function mdToHtml(md) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, (_, c) => "<code>" + c + "</code>")
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, a, u) => '<img alt="' + a + '" src="' + u + '">')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, t, u) => '<a href="' + u + '" target="_blank" rel="noopener">' + t + "</a>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let i = 0, para = [], list = null; // list: {tag, items:[]}
+  const flushPara = () => { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } };
+  const flushList = () => { if (list) { out.push("<" + list.tag + ">" + list.items.map((it) => "<li>" + inline(it) + "</li>").join("") + "</" + list.tag + ">"); list = null; } };
+  const flush = () => { flushPara(); flushList(); };
+  while (i < lines.length) {
+    const ln = lines[i];
+    if (/^```/.test(ln)) { // code fence
+      flush(); i++; const buf = [];
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out.push("<pre><code>" + esc(buf.join("\n")) + "</code></pre>"); continue;
+    }
+    const h = ln.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { flush(); out.push("<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"); i++; continue; }
+    if (/^(-{3,}|\*{3,})\s*$/.test(ln)) { flush(); out.push("<hr>"); i++; continue; }
+    if (/^\s*>\s?/.test(ln)) { flush(); out.push("<blockquote>" + inline(ln.replace(/^\s*>\s?/, "")) + "</blockquote>"); i++; continue; }
+    if (/^\|(.+)\|\s*$/.test(ln) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] || "")) { // table
+      flush();
+      const row = (l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      const head = row(ln); i += 2; const body = [];
+      while (i < lines.length && /^\|(.+)\|\s*$/.test(lines[i])) body.push(row(lines[i++]));
+      out.push("<table><thead><tr>" + head.map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>" +
+        body.map((r) => "<tr>" + r.map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table>");
+      continue;
+    }
+    const li = ln.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+    if (li) { flushPara(); const tag = /\d/.test(li[2]) ? "ol" : "ul"; if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; } list.items.push(li[3]); i++; continue; }
+    if (/^\s*$/.test(ln)) { flush(); i++; continue; }
+    // continuation of a hard-wrapped list item (indented, no marker) — append to it
+    // rather than starting a stray paragraph (our README wraps at ~80 cols).
+    if (list && !para.length) { list.items[list.items.length - 1] += " " + ln.trim(); i++; continue; }
+    flushList(); para.push(ln.trim()); i++;
+  }
+  flush();
+  return out.join("\n");
+}
+let _welcomeLoaded = null;
+async function openWelcome() {
+  const ov = $("welcome"), body = $("welcomeBody");
+  if (!_welcomeLoaded) {
+    _welcomeLoaded = fetch("README.md").then((r) => (r.ok ? r.text() : Promise.reject())).then((md) => { body.innerHTML = mdToHtml(md); })
+      .catch(() => { body.innerHTML = "<p>Could not load the README. See <a href='https://github.com/obus-globus/lb-scripting' target='_blank' rel='noopener'>the repo</a>.</p>"; });
+  }
+  await _welcomeLoaded;
+  ov.classList.add("show"); body.scrollTop = 0;
+}
+function closeWelcome() { $("welcome").classList.remove("show"); }
+
 // ---------------------------------------------------------------- monaco cfg
 function configureTS(defaults, isJs) {
   const t = monaco.languages.typescript;
@@ -1448,6 +1509,13 @@ require(["vs/editor/editor.main"], async () => {
   $("toggleAux").classList.toggle("on", showAux);
   $("rename").onclick = async () => { const n = prompt("Project name:", proj.name); if (!n) return; proj.name = n; await saveProject(); renderTabs(); };
   $("share").onclick = shareProject;
+  // Help / README overlay: opened by the "? help" button, and once automatically on
+  // a first visit (persisted in localStorage). Close via the button, backdrop, or Esc.
+  $("helpBtn").onclick = () => openWelcome();
+  $("welcomeClose").onclick = closeWelcome;
+  $("welcome").addEventListener("click", (e) => { if (e.target === $("welcome")) closeWelcome(); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("welcome").classList.contains("show")) closeWelcome(); });
+  if (!localStorage.getItem("lb-ide:welcomeSeen")) { localStorage.setItem("lb-ide:welcomeSeen", "1"); openWelcome(); }
 
   // Flush any pending debounced save when the page is hidden/unloaded — in the CEF
   // overlay the window can be dismissed with a key mid-typing-burst, and a pure
@@ -1510,5 +1578,8 @@ require(["vs/editor/editor.main"], async () => {
     setTheme: (id) => applyTheme(id),
     reloadMeta: async () => await dbGet(M_STORE, "open"),
     getProject: async (id) => await dbGet(P_STORE, id),
+    openWelcome: () => openWelcome(),
+    closeWelcome: () => closeWelcome(),
+    welcomeOpen: () => $("welcome").classList.contains("show"),
   };
 });

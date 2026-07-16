@@ -12,6 +12,8 @@ const links = [
   ["node_modules/esbuild-wasm/esbuild.wasm", "public/esbuild.wasm"],
   // shared @lb-ide/core ESM, consumed by the (buildless) lean editor via dynamic import()
   ["../../packages/lb-ide-core/src", "public/lb-ide-core"],
+  // the README shown in the in-app help overlay (fetched at runtime)
+  ["README.md", "public/README.md"],
 ];
 for (const [target, linkRel] of links) {
   const link = path.join(app, linkRel);

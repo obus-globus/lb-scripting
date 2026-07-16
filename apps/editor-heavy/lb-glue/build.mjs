@@ -36,4 +36,6 @@ cpSync(join(repo, "apps/editor/public/lb-inject-bundled.js"), join(dist, "lb-inj
 // from Template" — the same generated artifact the lean editor bakes in. User/fetched
 // templates are merged in at runtime from the bridge's templates().
 cpSync(join(repo, "apps/editor/public/templates.json"), join(dist, "templates.json"));
-console.log("built dist/extension.js + staged esbuild.wasm, lb-inject-bundled.js, templates.json");
+// The heavy editor's README, shown by "LB: Help / README" (and once on first launch).
+cpSync(join(here, "../README.md"), join(dist, "README.md"));
+console.log("built dist/extension.js + staged esbuild.wasm, lb-inject-bundled.js, templates.json, README.md");

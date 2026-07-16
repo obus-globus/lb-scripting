@@ -396,6 +396,23 @@ export function activate(context) {
     if (choice === "Reload Window") await vscode.commands.executeCommand("workbench.action.reloadWindow");
   });
 
+  // Help / README — open the heavy editor's README (bundled into the extension) as a
+  // rendered Markdown preview, so features + usage are one command away. Falls back to
+  // the raw doc if the preview webview isn't available (some hosted COI setups).
+  reg("lb.help", async () => {
+    try {
+      const md = await readAsset(context, "README.md");
+      const doc = await vscode.workspace.openTextDocument({ content: md, language: "markdown" });
+      await vscode.window.showTextDocument(doc, { preview: true });
+      try { await vscode.commands.executeCommand("markdown.showPreview"); } catch { /* keep the raw doc */ }
+    } catch (e) { vscode.window.showErrorMessage("LB Help: could not open the README: " + (e && e.message || e)); }
+  });
+  // Show it once, automatically, on first activation (persisted so it doesn't nag).
+  if (!context.globalState.get("lb.welcomeShown")) {
+    context.globalState.update("lb.welcomeShown", true);
+    setTimeout(() => vscode.commands.executeCommand("lb.help"), 1500);
+  }
+
   // Headless self-test only (off by default): fire buildAndRun once so a probe can observe it.
   if (vscode.workspace.getConfiguration("lb").get("selfTestOnStartup", false)) {
     setTimeout(() => vscode.commands.executeCommand("lb.buildAndRun"), 3000);

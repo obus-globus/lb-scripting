@@ -136,6 +136,27 @@
     #replEditor { flex:1; min-height:0; }
     #replOut { height:38%; overflow:auto; padding:6px 10px; font-size:12px; white-space:pre-wrap; border-top:1px solid var(--border); background:var(--bg); }
     #replOut .in { color:#e0a060; } #replOut .ok { color:var(--ok); } #replOut .err { color:var(--err); } #replOut .log { color:var(--fgdim); } #replOut .stream { color:var(--acc); }
+    /* welcome / help overlay */
+    #welcome { display:none; position:fixed; inset:0; z-index:100; background:#000a; align-items:center; justify-content:center; }
+    #welcome.show { display:flex; }
+    #welcomeCard { width:min(860px,92vw); height:min(88vh,900px); background:var(--bg2); border:1px solid var(--border); border-radius:8px; box-shadow:0 10px 40px #000c; display:flex; flex-direction:column; overflow:hidden; }
+    #welcomeHead { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--border); background:var(--bg3); }
+    #welcomeBody { overflow:auto; padding:8px 26px 32px; line-height:1.55; }
+    #welcomeBody h1 { font-size:22px; border-bottom:1px solid var(--border); padding-bottom:8px; }
+    #welcomeBody h2 { font-size:18px; margin-top:26px; border-bottom:1px solid var(--border); padding-bottom:5px; }
+    #welcomeBody h3 { font-size:15px; margin-top:20px; color:#fff; }
+    #welcomeBody h4 { font-size:13px; margin-top:16px; color:var(--fg); }
+    #welcomeBody code { background:var(--bg4); padding:1px 5px; border-radius:4px; font-family:var(--mono,monospace); font-size:12.5px; }
+    #welcomeBody pre { background:var(--bg4); padding:10px 12px; border-radius:6px; overflow:auto; }
+    #welcomeBody pre code { background:none; padding:0; }
+    #welcomeBody a { color:var(--acc2,#4ea1ff); }
+    #welcomeBody table { border-collapse:collapse; margin:8px 0; }
+    #welcomeBody th, #welcomeBody td { border:1px solid var(--border); padding:5px 10px; text-align:left; font-size:13px; }
+    #welcomeBody th { background:var(--bg3); }
+    #welcomeBody img { max-width:100%; }
+    #welcomeBody hr { border:none; border-top:1px solid var(--border); margin:20px 0; }
+    #welcomeBody ul, #welcomeBody ol { padding-left:22px; }
+    #welcomeBody li { margin:3px 0; }
   </style>
 </head>
 <body>
@@ -144,6 +165,7 @@
       <strong>LB Script IDE</strong>
       <select id="themeSel" title="editor theme"></select>
       <span class="spacer"></span>
+      <button id="helpBtn" class="ghost" title="help / readme — features &amp; usage">? help</button>
       <button id="format" class="ghost" title="format the current file (Shift+Alt+F)">format</button>
       <button id="rename" class="ghost">rename</button>
       <button id="share" class="ghost">share</button>
@@ -201,6 +223,16 @@
   <div id="tmplMenu"></div>
   <div id="tmplSub"></div>
   <div id="pop"></div>
+  <div id="welcome">
+    <div id="welcomeCard">
+      <div id="welcomeHead">
+        <strong>LB Script IDE — help</strong>
+        <span style="flex:1"></span>
+        <button id="welcomeClose" class="ghost">close</button>
+      </div>
+      <div id="welcomeBody"></div>
+    </div>
+  </div>
   <input id="fileInput" type="file" multiple style="display:none" />
   <div id="repl">
     <div id="replHead">
