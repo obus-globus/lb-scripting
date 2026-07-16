@@ -1,19 +1,5 @@
 # lb-inject-template
 
-> [!IMPORTANT]
-> **Superseded — use [`lb-script-template`](https://github.com/obus-globus/lb-script-template).**
-> Bytecode injection is now folded into the main starter as an **opt-in** layer:
-> the same typed `Inject` API, vendored library, and examples live there, on top
-> of the same esbuild multi-file build — plus hot-reload + a debugger this repo
-> never had. A script pulls injection in only by `import { Inject } from "lb-inject"`,
-> so normal scripts carry none of it.
->
-> Start there: clone `lb-script-template`, then see its **"Advanced (opt-in):
-> bytecode injection"** section and `src/examples/inject/`. This repo is kept for
-> reference but no longer developed.
-
----
-
 A **TypeScript** starter for [LiquidBounce](https://liquidbounce.net) (nextgen,
 MC 1.21+) scripts that use **[lb-inject](https://github.com/obus-globus/lb-inject)**
 — runtime, mixin-style **bytecode injection** (`HEAD` / `RETURN` / `INVOKE` /
@@ -47,8 +33,10 @@ The lb-inject library is plain JS — its whole surface is one runtime global,
 
 ## Quick start
 
+Create a project from this template with the editor's **"+ new"** picker
+("Inject (TS)"), or copy this directory. Then:
+
 ```bash
-git clone <this-repo> my-inject-script && cd my-inject-script
 npm install          # @wunk/lb-script-api-types + typescript
 npm run build        # bundle src/ entries -> dist/*.mjs (esbuild)
 ```

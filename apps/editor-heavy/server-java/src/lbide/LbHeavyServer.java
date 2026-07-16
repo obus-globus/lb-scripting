@@ -31,11 +31,14 @@ import java.util.concurrent.ExecutorService;
  *     WebSocket (the cross-origin hosted case: a remote https editor can't fetch
  *     http://localhost, but a WS to localhost works).
  *
- * Security: the WS handshake rejects any Origin not in the allowlist (so no random
- * website can drive the user's localhost), every /api and WS message is token-
- * checked, and load/repl (which run code in the client) require an explicit
- * userGesture flag. Runs on plain threads (no GraalJS callbacks), so it works
- * headlessly in-client where the script-based server cannot.
+ * Security: the request's Host header must be loopback (blocks DNS rebinding), the
+ * WS handshake rejects any Origin not in the allowlist (so no random website can drive
+ * the user's localhost), and every /api and WS message is token-checked. load/repl also
+ * carry a userGesture flag, but that is caller-supplied (a guard against accidental
+ * programmatic self-calls by cooperative clients, NOT a security boundary — the real
+ * boundaries are the loopback bind, Host check, Origin allowlist, and token). Runs on
+ * plain threads (no GraalJS callbacks), so it works headlessly in-client where the
+ * script-based server cannot.
  *
  * Standalone: this `main` wires {@link FileOps}. The in-LB build constructs the
  * server with a ScriptManager-backed Ops (dispatching save/load/repl on the MC
@@ -78,6 +81,13 @@ public final class LbHeavyServer {
         OutputStream out = sock.getOutputStream();
         Map<String, String> head = readHead(in);
         if (head == null) { sock.close(); return; }
+        // DNS-rebinding guard: only serve requests whose Host is loopback. Without this an
+        // attacker-controlled page rebound to 127.0.0.1 is same-origin to its own hostname,
+        // so it can read /lb/config (bridge token) and call /api/load => RCE in the client.
+        if (!hostIsLoopback(head.get("host"))) {
+            out.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush(); sock.close(); return;
+        }
         String method = head.get(":method"), path = head.get(":path");
         if ("websocket".equalsIgnoreCase(head.getOrDefault("upgrade", ""))) {
             handleWebSocket(sock, in, out, head);
@@ -238,27 +248,31 @@ public final class LbHeavyServer {
         } catch (Exception e) { throw new RuntimeException(e); }
     }
 
-    /** Read one client text frame (handles masking + ping); null on close/EOF. */
+    /** Read one client text frame (handles masking + ping); null on close/EOF. Loops (not recurses)
+     *  over control frames so a ping/pong flood can't blow the stack (Java has no TCO). */
     private static String readFrame(InputStream in, OutputStream out) throws IOException {
-        int b0 = in.read();
-        if (b0 < 0) return null;
-        int opcode = b0 & 0x0F;
-        int b1 = in.read();
-        if (b1 < 0) return null;
-        boolean masked = (b1 & 0x80) != 0;
-        long len = b1 & 0x7F;
-        if (len == 126) { len = ((long) in.read() << 8) | in.read(); }
-        else if (len == 127) { len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | in.read(); }
-        if (len < 0 || len > MAX_FRAME) throw new IOException("ws frame too large: " + len); // OOM guard
-        byte[] mask = new byte[4];
-        if (masked) { if (readFull(in, mask, 4) < 0) return null; }
-        byte[] payload = new byte[(int) len];
-        if (readFull(in, payload, (int) len) < 0) return null;
-        if (masked) for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-        if (opcode == 0x8) return null;                 // close
-        if (opcode == 0x9) { synchronized (out) { writeFrameRaw(out, 0x8A, payload); } return readFrame(in, out); } // ping -> pong
-        if (opcode == 0xA) return readFrame(in, out);   // pong -> ignore
-        return new String(payload, StandardCharsets.UTF_8); // text (0x1)
+        while (true) {
+            int b0 = in.read();
+            if (b0 < 0) return null;
+            int opcode = b0 & 0x0F;
+            int b1 = in.read();
+            if (b1 < 0) return null;
+            boolean masked = (b1 & 0x80) != 0;
+            long len = b1 & 0x7F;
+            if (len == 126) { len = ((long) in.read() << 8) | in.read(); }
+            else if (len == 127) { len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | in.read(); }
+            if (len < 0 || len > MAX_FRAME) throw new IOException("ws frame too large: " + len); // OOM guard
+            if (!masked) throw new IOException("ws client frame not masked"); // RFC 6455 §5.1: client->server MUST be masked
+            byte[] mask = new byte[4];
+            if (readFull(in, mask, 4) < 0) return null;
+            byte[] payload = new byte[(int) len];
+            if (readFull(in, payload, (int) len) < 0) return null;
+            for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+            if (opcode == 0x8) return null;                 // close
+            if (opcode == 0x9) { synchronized (out) { writeFrameRaw(out, 0x8A, payload); } continue; } // ping -> pong, then read next
+            if (opcode == 0xA) continue;                    // pong -> ignore, read next
+            return new String(payload, StandardCharsets.UTF_8); // text (0x1)
+        }
     }
 
     private static void writeFrame(OutputStream out, String text) throws IOException {
@@ -358,6 +372,29 @@ public final class LbHeavyServer {
         return off;
     }
     private static int parseInt(String s, int d) { try { return s == null ? d : Integer.parseInt(s.trim()); } catch (Exception e) { return d; } }
+    /** True only if the Host header's hostname is a loopback literal (rejects any DNS name → blocks rebinding). */
+    private static boolean hostIsLoopback(String host) {
+        if (host == null || host.isEmpty()) return false;      // browsers always send Host; absent → reject
+        String h = host.trim();
+        if (h.startsWith("[")) { int e = h.indexOf(']'); if (e > 0) h = h.substring(1, e); }  // [::1]:port
+        else { int c = h.indexOf(':'); if (c >= 0) h = h.substring(0, c); }                    // 127.0.0.1:port / name:port
+        h = h.toLowerCase();
+        return h.equals("localhost") || h.equals("::1")
+                || isIpv4Loopback(h);   // whole 127.0.0.0/8 loopback range
+    }
+    /** True only for a real dotted-quad literal in 127.0.0.0/8 (rejects DNS names like "127.evil.com"). */
+    private static boolean isIpv4Loopback(String h) {
+        String[] o = h.split("\\.", -1);
+        if (o.length != 4) return false;
+        int[] v = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (o[i].isEmpty() || o[i].length() > 3) return false;
+            for (int j = 0; j < o[i].length(); j++) if (o[i].charAt(j) < '0' || o[i].charAt(j) > '9') return false;
+            v[i] = Integer.parseInt(o[i]);
+            if (v[i] > 255) return false;
+        }
+        return v[0] == 127;
+    }
     private static String queryParam(String query, String key) {
         if (query == null) return null;
         for (String kv : query.split("&")) { int e = kv.indexOf('='); if (e > 0 && kv.substring(0, e).equals(key)) return java.net.URLDecoder.decode(kv.substring(e + 1), StandardCharsets.UTF_8); }

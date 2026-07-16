@@ -30,6 +30,8 @@ class LbFs {
   constructor() {
     this.files = new Map();          // path → { type, data?:Uint8Array, mtime, ctime }
     this.provisioned = new Set();    // paths we injected (excluded from writeback)
+    this.emptyDirs = new Set();      // explicit dirs with no files yet (session-local:
+                                     // the flat bridge model can't persist empty dirs)
     this._emitter = new vscode.EventEmitter();
     this.onDidChangeFile = this._emitter.event;
     this.project = null;             // { id, name, files }
@@ -89,17 +91,26 @@ class LbFs {
     // that pulls them in, and .vscode/settings.json so lb-glue's commands reach the
     // SAME bridge. Inject the RESOLVED absolute base (not "self") so the glue, which
     // can't resolve "self", gets a directly-usable http(s)/ws(s) base.
+    // Skip any path the project legitimately owns (e.g. a template's own tsconfig.json):
+    // overwriting it would shadow the user's content AND, since provisioned paths are
+    // excluded from _save(), silently drop it from the persisted project on next write.
     const settings = JSON.stringify({ "lb.hostBase": bridgeBase || "", "lb.hostToken": cfg.bridgeToken }, null, 2);
     for (const [p, content] of [["/barrel.d.ts", barrel], ["/ambient.d.ts", ambient], ["/tsconfig.json", TSCONFIG], ["/.vscode/settings.json", settings]]) {
+      if (this.files.has(p)) continue;  // user file wins; keep it writeback-eligible
       this._set(p, enc.encode(content)); this.provisioned.add(p);
     }
   }
-  _set(path, data) { this.files.set(path, { type: F.File, data, mtime: Date.now(), ctime: Date.now() }); }
+  _set(path, data) {
+    this.files.set(path, { type: F.File, data, mtime: Date.now(), ctime: Date.now() });
+    // A real file now derives its ancestor dirs implicitly; drop any explicit tracking.
+    if (this.emptyDirs.size) { let cur = ""; for (const seg of path.split("/").slice(1, -1)) { cur += "/" + seg; this.emptyDirs.delete(cur); } }
+  }
 
   _dirs() {
-    // implicit directories from file paths
+    // implicit directories from file paths, plus explicitly-created empty ones
     const dirs = new Set(["/"]);
     for (const p of this.files.keys()) { const parts = p.split("/").slice(1, -1); let cur = ""; for (const seg of parts) { cur += "/" + seg; dirs.add(cur); } }
+    for (const d of this.emptyDirs) dirs.add(d);
     return dirs;
   }
 
@@ -124,6 +135,12 @@ class LbFs {
       if (slash === -1) seen.set(rest, F.File);
       else seen.set(rest.slice(0, slash), F.Directory);
     }
+    for (const d of this.emptyDirs) {  // explicitly-created dirs with no files yet
+      if (!d.startsWith(base + "/")) continue;
+      const rest = d.slice(base.length + 1);
+      const slash = rest.indexOf("/");
+      seen.set(slash === -1 ? rest : rest.slice(0, slash), F.Directory);
+    }
     return [...seen.entries()];
   }
   async readFile(uri) {
@@ -132,7 +149,15 @@ class LbFs {
     if (!f) throw vscode.FileSystemError.FileNotFound(uri);
     return f.data;
   }
-  createDirectory() { /* implicit dirs */ }
+  createDirectory(uri) {
+    // Dirs are normally implicit (derived from file paths), but an explicitly-created
+    // EMPTY folder has no file to derive it from, so track it until a file lands under
+    // it — otherwise it vanishes on the next refresh. Only meaningful in-session: the
+    // flat bridge file map can't persist empty dirs (they're dropped on writeback).
+    if (this._dirs().has(uri.path)) return;
+    this.emptyDirs.add(uri.path);
+    this._emitter.fire([{ type: vscode.FileChangeType.Created, uri }]);
+  }
   async writeFile(uri, content, _opts) {
     await this.ready;
     const existed = this.files.has(uri.path);
@@ -146,7 +171,11 @@ class LbFs {
     await this.ready;
     // A file, or a directory (every key under <path>/).
     if (this.files.has(uri.path)) this._forget(uri.path);
-    else { const pre = uri.path + "/"; for (const k of [...this.files.keys()]) if (k.startsWith(pre)) this._forget(k); }
+    else {
+      const pre = uri.path + "/"; for (const k of [...this.files.keys()]) if (k.startsWith(pre)) this._forget(k);
+      // drop the dir and any tracked empty subdirs
+      this.emptyDirs.delete(uri.path); for (const d of [...this.emptyDirs]) if (d.startsWith(pre)) this.emptyDirs.delete(d);
+    }
     this._emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
     this._scheduleSave();
   }
@@ -155,9 +184,10 @@ class LbFs {
     // Keep the provisioned set in lockstep so renamed typings/tsconfig aren't
     // persisted into the project (and renamed user files become writeback-eligible).
     if (this.files.has(oldUri.path)) this._move(oldUri.path, newUri.path);
-    else { // directory rename: move every child key
+    else { // directory rename: move every child key (and any tracked empty subdirs)
       const pre = oldUri.path + "/";
       for (const k of [...this.files.keys()]) if (k.startsWith(pre)) this._move(k, newUri.path + k.slice(oldUri.path.length));
+      for (const d of [...this.emptyDirs]) if (d === oldUri.path || d.startsWith(pre)) { this.emptyDirs.delete(d); this.emptyDirs.add(newUri.path + d.slice(oldUri.path.length)); }
     }
     this._emitter.fire([{ type: vscode.FileChangeType.Deleted, uri: oldUri }, { type: vscode.FileChangeType.Created, uri: newUri }]);
     this._scheduleSave();

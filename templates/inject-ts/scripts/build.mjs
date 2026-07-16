@@ -17,7 +17,7 @@
 //
 // Usage:
 //   node scripts/build.mjs            # one-shot build
-//   node scripts/build.mjs --bundle   # also emit <name>.bundled.mjs (library inlined)
+//   node scripts/build.mjs --bundle   # inline the lb-inject library into each entry that uses it
 //   node scripts/build.mjs --watch    # rebuild on change
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, watch, rmSync } from "node:fs";
@@ -30,10 +30,11 @@ const projectRoot = resolve(__dirname, "..");
 const srcRoot = join(projectRoot, "src");
 const outRoot = join(projectRoot, "dist");
 
-// `--bundle`: in addition to each `<name>.mjs`, emit a single-file
-// `<name>.bundled.mjs` with the lb-inject library prepended, so the script can
-// be deployed on its own (the library's agent jars still self-extract to
-// scripts/lib/nf-inject-<ver>/ on first run — a JVM agent must be a real file).
+// `--bundle`: inline the lb-inject library into each entry that imports it, so
+// an inject script can be deployed on its own (the library's agent jars still
+// self-extract to scripts/lib/nf-inject-<ver>/ on first run — a JVM agent must
+// be a real file). Without it, an inject entry gets a tiny loader that load()s
+// the shared library from scripts/lib/ at runtime.
 const BUNDLE = process.argv.includes("--bundle");
 const LIB_BUNDLE = join(projectRoot, "vendor", "lib", "nf-inject-bundled-1.1.0.js");
 // Single source of truth for the lb-inject version: the vendored bundle's name.
@@ -121,10 +122,18 @@ function walk(dir) {
     return out;
 }
 
-// An entry is a loadable LiquidBounce script — it registers itself. Everything
-// else is a shared module (bundled into entries that import it).
+// Strip line + block comments so a `registerScript` mentioned in a comment
+// doesn't get mistaken for a call. Good enough for the entry heuristic (doesn't
+// need to be a real lexer — strings mentioning it are vanishingly rare).
+function stripComments(src) {
+    return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+// An entry is a loadable LiquidBounce script — it actually *calls*
+// `registerScript(...)`. Everything else is a shared module (bundled into the
+// entries that import it, never emitted on its own).
 function isEntry(absPath) {
-    return /\bregisterScript\b/.test(readFileSync(absPath, "utf8"));
+    return /\bregisterScript\s*\(/.test(stripComments(readFileSync(absPath, "utf8")));
 }
 
 async function buildEntry(absPath) {

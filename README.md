@@ -44,11 +44,17 @@ Two host paths bridge the editor to LiquidBounce's `ScriptManager`:
   so it works headlessly in-client, where the GraalJS-script socket server cannot.
 
 **Status:** the host script and the Java server type-check, build, and are proven
-in a browser (and, for the Java server, against a mock bridge). They are **not yet
-run in a live LiquidBounce client**: CEF rendering + keyboard input, the in-client
-wiring of the Java server, and the GraalJS debugger end-to-end still need a
-real-client test. See [`docs/in-game-plan.md`](docs/in-game-plan.md) and the
-per-component READMEs for the open items.
+in a browser (and, for the Java server, against a mock bridge). CEF cross-origin
+isolation is validated in a **real LiquidBounce client**, but the host script's
+GraalJS-script `ServerSocket` bridge is **not**: a real-client attempt on neoforge
+LB threw `IllegalStateException: Multi threaded access … not allowed for js` on the
+`UnsafeThread` accept loop (which `apps/host` still uses) — the pure-Java
+`HttpServer` serving path in `docs/dual-mode-plan.md` is the fix but is not yet
+adopted. So CEF rendering + keyboard input, the in-client wiring of the Java
+server, and the GraalJS debugger end-to-end still need real-client validation. See
+[`docs/dual-mode-plan.md`](docs/dual-mode-plan.md),
+[`docs/in-game-plan.md`](docs/in-game-plan.md) and the per-component READMEs for
+the open items.
 
 ## Templates
 

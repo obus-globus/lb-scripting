@@ -16,7 +16,7 @@ const T = (n: string): Jany | null => { try { return Java.type(n) as unknown as 
 export interface LoadResult { ok: boolean; name?: string; error?: string; debugPort?: number }
 export interface LoadOpts { debug?: boolean; port?: number }
 
-interface PolyScript { scriptName?: string; enable?: () => void; disable?: () => void }
+interface PolyScript { scriptName?: string; file?: { getName(): unknown }; enable?: () => void; disable?: () => void }
 interface SM {
   root: unknown;
   scripts: PolyScript[];
@@ -50,6 +50,15 @@ export function safeName(name: string): string {
   return (base || "script") + ".mjs";
 }
 
+/** Does a loaded script correspond to the on-disk file `fname`? Matches on the
+ *  actual loaded File name (PolyglotScript.file) — the registerScript display
+ *  name (scriptName) is unrelated to the filename, so falls back to it only if a
+ *  changed LB no longer exposes `file`. */
+function matchesFile(s: PolyScript, fname: string): boolean {
+  try { if (s.file) return String(s.file.getName()) === fname; } catch { /* */ }
+  return !!s.scriptName && safeName(s.scriptName) === fname;
+}
+
 /** Write <name>.mjs into the scripts dir and (re)load it. Returns a result. */
 export function loadBuiltScript(name: string, mjs: string, opts?: LoadOpts): LoadResult {
   try {
@@ -64,10 +73,21 @@ export function loadBuiltScript(name: string, mjs: string, opts?: LoadOpts): Loa
     const rootPath = String((sm.root as { getAbsolutePath(): unknown }).getAbsolutePath());
     const target = (Paths.get as (a: string, b: string) => unknown)(rootPath, fname);
 
-    // unload any already-loaded script of the same name (avoid duplicate modules)
+    // unload any already-loaded instance of this file first (avoid a duplicate
+    // PolyglotScript whose enable() then collides on module registration).
+    // Snapshot matches before removing — sm.scripts is a fail-fast Java set, so
+    // unloading mid-iteration would throw ConcurrentModificationException.
     try {
-      for (const s of sm.scripts || []) {
-        if (s && s.scriptName && safeName(s.scriptName) === fname) { try { sm.unloadScript(s); } catch { /* */ } }
+      const stale = (Array.from(sm.scripts || []) as PolyScript[]).filter((s) => s && matchesFile(s, fname));
+      for (const s of stale) { try { sm.unloadScript(s); } catch { /* */ } }
+    } catch { /* */ }
+
+    // back up a pre-existing installed script once before we overwrite it with
+    // pipeline-transformed bundle output (the user may have opened it just to run it).
+    try {
+      if ((Files.exists as (x: unknown) => boolean)(target)) {
+        const backup = (Paths.get as (a: string, b: string) => unknown)(rootPath, fname + ".bak");
+        if (!(Files.exists as (x: unknown) => boolean)(backup)) (Files.copy as (a: unknown, b: unknown) => unknown)(target, backup);
       }
     } catch { /* */ }
 
@@ -75,11 +95,16 @@ export function loadBuiltScript(name: string, mjs: string, opts?: LoadOpts): Loa
     const bytes = (new (T("java.lang.String") as unknown as new (s: string) => { getBytes(cs: string): unknown })(mjs)).getBytes("UTF-8");
     (Files.write as (p: unknown, b: unknown, o?: unknown) => unknown)(target, bytes);
 
-    // load + enable it (optionally with a GraalJS inspector listener)
+    // load + enable it (optionally with a GraalJS inspector listener).
+    // GraalVM's JS language id is "js" ("javascript" is only a JSR-223 alias and
+    // throws in Context.newBuilder — LB also gates its bindings on language == "js").
     const port = opts?.port ?? 9229;
     const file = new (FileT as unknown as new (p: string) => unknown)(rootPath + "/" + fname);
-    const ps = sm.loadScript(file, "javascript", debugOptions(opts?.debug ? { port } : undefined));
-    try { ps && ps.enable && ps.enable(); } catch { /* */ }
+    const ps = sm.loadScript(file, "js", debugOptions(opts?.debug ? { port } : undefined));
+    // enable() can throw (e.g. a module name already registered); surface it as a
+    // failed load rather than reporting success while the old code keeps running.
+    try { ps && ps.enable && ps.enable(); }
+    catch (ee) { return { ok: false, name: fname, error: "enable failed: " + String((ee as { message?: string })?.message ?? ee) }; }
     return { ok: true, name: fname, debugPort: opts?.debug ? port : undefined };
   } catch (e) {
     return { ok: false, error: String((e as { message?: string })?.message ?? e) };
@@ -91,10 +116,11 @@ export function unloadByName(name: string): boolean {
   try {
     const sm = scriptManager(); if (!sm) return false;
     const want = safeName(name);
+    // snapshot matches first — sm.scripts is a fail-fast Java set, so unloading
+    // mid-iteration throws ConcurrentModificationException and drops the result.
+    const matches = (Array.from(sm.scripts || []) as PolyScript[]).filter((s) => s && matchesFile(s, want));
     let hit = false;
-    for (const s of sm.scripts || []) {
-      if (s && s.scriptName && safeName(s.scriptName) === want) { try { sm.unloadScript(s); hit = true; } catch { /* */ } }
-    }
+    for (const s of matches) { try { sm.unloadScript(s); hit = true; } catch { /* */ } }
     return hit;
   } catch { return false; }
 }

@@ -29,10 +29,16 @@ export const DEFAULT_BUILD = {
   inlineLbInject: true,      // inline the lb-inject runtime (else leave external)
 };
 
-/** Pick the entry point: explicit cfg.entry if present in files, else main.ts/main.js, else first file. */
+/** Pick the entry point: explicit cfg.entry if present in files, else main.ts/main.js
+ * (also probing src/), else the first .ts/.js source file, else the first file. */
 export function resolveEntry(files, cfg = {}) {
   if (cfg.entry && cfg.entry in files) return cfg.entry;
-  return "main.ts" in files ? "main.ts" : "main.js" in files ? "main.js" : Object.keys(files)[0];
+  for (const cand of ["main.ts", "main.js", "src/main.ts", "src/main.js"]) {
+    if (cand in files) return cand;
+  }
+  const keys = Object.keys(files);
+  // Prefer a real source file over an arbitrary non-source key (e.g. package.json/tsconfig.json).
+  return keys.find((k) => /\.(ts|js)$/.test(k)) || keys[0];
 }
 
 /**

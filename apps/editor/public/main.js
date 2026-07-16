@@ -381,7 +381,7 @@ function renderFiles() {
       wrap.appendChild(tvRow({
         depth, twisty: "", iconHtml: fileIcon(f.name), label: f.name, isActive: !libView && f.path === proj.active, dim: isAux(f.path),
         onClick: () => openFile(f.path, { preview: true }), onDblClick: () => openFile(f.path),
-        actions: [{ title: "Delete", icon: SVG.trash, run: () => deleteFile(f.path) }],
+        actions: [{ title: "Delete", icon: SVG.trash, run: () => { if (confirm("Delete file " + f.path + "?")) deleteFile(f.path); } }],
       }));
     }
   };
@@ -412,10 +412,11 @@ function renderFiles() {
 async function loadProject(id) {
   const p = await dbGet(P_STORE, id);
   if (!p) return false;
+  flushSave(); // persist the outgoing project's pending edits before switching
   proj = p; disposeModels();
   for (const path of Object.keys(proj.files)) if (!isAux(path)) ensureModel(path);
   meta.current = id; location.hash = id;
-  openFile(proj.active && proj.files[proj.active] ? proj.active : Object.keys(proj.files)[0]);
+  openFile(proj.active && proj.active in proj.files ? proj.active : Object.keys(proj.files)[0]);
   renderTabs();
   return true;
 }
@@ -467,6 +468,7 @@ async function createProject(catId, exampleId, opts = {}) {
   const entry = "main.ts" in srcFiles ? "main.ts" : "main.js" in srcFiles ? "main.js" : Object.keys(srcFiles)[0];
   const files = { ...JSON.parse(JSON.stringify(srcFiles)), ...JSON.parse(JSON.stringify(cat.aux || {})) };
   const name = opts.name || (ex ? cat.name + " — " + ex.name : cat.name + " " + n);
+  flushSave(); // persist the outgoing project's pending edits before switching
   proj = { id: uid(), name, templateId: cat.id, files, aux: Object.keys(cat.aux || {}), folders: [], openTabs: [entry], active: entry, updatedAt: Date.now() };
   meta.ids.push(proj.id); meta.current = proj.id;
   await saveProject(); await saveMeta();
@@ -718,6 +720,7 @@ async function openInstalledScript(name) {
 async function openInstalledScriptProject(filename, content) {
   const lang = filename.endsWith(".js") || filename.endsWith(".mjs") ? "js" : "ts";
   const entry = lang === "js" ? "main.js" : "main.ts";
+  flushSave(); // persist the outgoing project's pending edits before switching
   proj = { id: uid(), name: filename, templateId: "installed", files: { [entry]: content }, aux: [], folders: [], openTabs: [entry], active: entry, updatedAt: Date.now() };
   meta.ids.push(proj.id); meta.current = proj.id;
   await saveProject(); await saveMeta();
@@ -739,7 +742,7 @@ async function encodeShare(p) {
   // include ALL files (source + supporting/aux) so the link is a faithful copy;
   // carry the aux list so the "show supporting files" toggle still works.
   const files = { ...p.files };
-  const payload = { v: 1, name: p.name, templateId: p.templateId, files, aux: (p.aux || []).filter((a) => a in files), folders: p.folders || [], openTabs: (p.openTabs || []).filter((t) => t in files), active: files[p.active] ? p.active : Object.keys(files)[0] };
+  const payload = { v: 1, name: p.name, templateId: p.templateId, files, aux: (p.aux || []).filter((a) => a in files), folders: p.folders || [], openTabs: (p.openTabs || []).filter((t) => t in files), active: p.active && p.active in files ? p.active : Object.keys(files)[0] };
   const data = new TextEncoder().encode(JSON.stringify(payload));
   return "share=" + b64uEnc(await gz(data));
 }
@@ -765,6 +768,15 @@ function validShare(p) {
     total += p.files[k].length;
     if (total > SHARE_MAX_BYTES) return false;
   }
+  // aux / openTabs / folders are optional, but importShared/buildTree assume arrays
+  // of strings — a truthy non-array value (trivially encodable in a hostile link)
+  // makes `.filter`/iteration throw and bricks init, so reject those shapes here.
+  for (const key of ["aux", "openTabs", "folders"]) {
+    const v = p[key];
+    if (v === undefined || v === null) continue;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return false;
+  }
+  if (p.active !== undefined && p.active !== null && typeof p.active !== "string") return false;
   return true;
 }
 async function shareProject() {
@@ -778,6 +790,7 @@ async function shareProject() {
 }
 async function importShared(payload) {
   const files = payload.files || {};
+  flushSave(); // persist the outgoing project's pending edits before switching
   proj = { id: uid(), name: payload.name || "Shared", templateId: payload.templateId || "shared", files, aux: (payload.aux || []).filter((a) => a in files), folders: payload.folders || [], openTabs: (payload.openTabs && payload.openTabs.length ? payload.openTabs : [Object.keys(files)[0]]).filter(Boolean), active: payload.active || Object.keys(files)[0], updatedAt: Date.now() };
   meta.ids.push(proj.id); meta.current = proj.id;
   await saveProject(); await saveMeta();
@@ -787,6 +800,11 @@ async function importShared(payload) {
 }
 
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveProject(); saveMeta(); }, 300); }
+// Flush a pending debounced save NOW for the current `proj` — call before anything
+// replaces `proj` (project switch / create / import) so the outgoing project's
+// in-memory edits aren't dropped when the debounce timer is cleared. Fire-and-forget
+// (the IndexedDB put is async) but the write is queued synchronously.
+function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; saveProject(); saveMeta(); } }
 async function saveProject() { if (!proj) return; proj.updatedAt = Date.now(); await dbPut(P_STORE, proj.id, proj); if (bridgeOn) bridgeSave(proj); }
 // Mirror saves to the in-client host so projects persist on disk (CEF IndexedDB
 // may be ephemeral). Debounced + coalesced with an in-flight guard so rapid
@@ -851,7 +869,15 @@ function rawBuildConfig() {
 const buildConfig = () => ({ ...DEFAULT_BUILD, ...(rawBuildConfig().config || {}) });
 function writeBuildConfig(cfg) { const json = JSON.stringify(cfg, null, 2) + "\n"; proj.files[BUILD_FILE] = json; if (!proj.aux) proj.aux = []; if (!proj.aux.includes(BUILD_FILE)) proj.aux.push(BUILD_FILE); const m = models.get(BUILD_FILE); if (m) m.setValue(json); scheduleSave(); }
 function ensureBuildConfigFile() { if (!(BUILD_FILE in proj.files)) writeBuildConfig({ ...DEFAULT_BUILD, ...(proj.build || {}) }); }
-function setBuildField(key, value) { const cur = { ...DEFAULT_BUILD, ...(rawBuildConfig().config || {}) }; cur[key] = value; writeBuildConfig(cur); }
+function setBuildField(key, value) {
+  const raw = rawBuildConfig();
+  // Refuse to write when the config file is currently invalid JSON — otherwise the
+  // `|| {}` would treat the parse error as an empty config and overwrite the whole
+  // hand-edited file with defaults + this one key, silently destroying the user's
+  // config. build() refuses on the same error; the write path must too.
+  if (raw.error) { log("✗ " + raw.error + " — fix the JSON before toggling build options", "e"); return; }
+  const cur = { ...DEFAULT_BUILD, ...(raw.config || {}) }; cur[key] = value; writeBuildConfig(cur);
+}
 
 // JVM type-info level — per-project, persisted in lbbuild.config.json as `jvmTypes`.
 // It's an editor-only typings switch (not an esbuild option), so it lives in the
@@ -936,11 +962,13 @@ async function lintAnyActive() {
   } catch { /* worker not ready / transient — next change re-lints */ }
 }
 
+// Returns true on a successful build, false otherwise (parse error / esbuild throw),
+// so callers like loadToClient can tell a fresh build from a stale cached artifact.
 async function build() {
   $("build").disabled = true; setStatus("building…");
   try {
     const { config, error } = rawBuildConfig();
-    if (error) { log("✗ " + error, "e"); setStatus("build failed"); return; }
+    if (error) { log("✗ " + error, "e"); setStatus("build failed"); return false; }
     const cfg = { ...DEFAULT_BUILD, ...(config || {}) };
     await initEsbuild();
     const { runBuild } = await coreBuild();
@@ -952,11 +980,13 @@ async function build() {
     log("✓ built " + built.name + " — " + built.code.length + " bytes" + (cfg.minify ? " (minified)" : "") + (debugOn ? " (inline source map)" : ""), "s");
     for (const w of built.warnings) log("warn: " + w.text, "d");
     setStatus("build ok");
+    return true;
   } catch (e) {
     const errs = (e && e.errors) || [];
     if (errs.length) for (const er of errs) log("✗ " + (er.location ? er.location.file + ": " : "") + er.text, "e");
     else log("✗ build failed: " + (e && e.message || e), "e");
     setStatus("build failed");
+    return false;
   } finally { $("build").disabled = false; }
 }
 function saveBlob(content, filename, type) { const blob = new Blob([content], { type: type || "application/octet-stream" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 0); }
@@ -1273,20 +1303,50 @@ require(["vs/editor/editor.main"], async () => {
       $("sbBridge").style.display = "";
       $("runClient").style.display = ""; $("autoRun").style.display = ""; $("dbg").style.display = ""; $("replBtn").style.display = ""; $("openHeavy").style.display = "";
       log("connected to LiquidBounce (in-client) — projects persist on disk; run/hot-reload/debug enabled", "d");
-      // pull any projects saved on disk (durable across CEF sessions) into the tabs
+      // pull any projects saved on disk (durable across CEF sessions) into the tabs.
+      // New ids are added; for ids we already have, the disk copy wins IF it's newer
+      // (by updatedAt) — so edits made via the heavy editor (or a prior session) on
+      // disk aren't silently shadowed/clobbered by a stale local IndexedDB copy.
       try {
         const disk = await apiFetch("api/projects").then((x) => x.json());
-        let added = 0;
+        let added = 0, refreshed = 0;
         for (const dp of disk || []) {
-          if (dp && dp.id && !meta.ids.includes(dp.id)) { await dbPut(P_STORE, dp.id, dp); meta.ids.push(dp.id); added++; }
+          if (!dp || !dp.id) continue;
+          if (!meta.ids.includes(dp.id)) { await dbPut(P_STORE, dp.id, dp); meta.ids.push(dp.id); added++; }
+          else if (dp.id !== meta.current) {
+            // don't stomp the open project's in-memory edits; refresh others if disk is newer
+            const local = await dbGet(P_STORE, dp.id);
+            if (!local || (dp.updatedAt || 0) > (local.updatedAt || 0)) { await dbPut(P_STORE, dp.id, dp); refreshed++; }
+          }
         }
-        if (added) { await saveMeta(); renderTabs(); log("restored " + added + " project(s) from disk", "d"); }
+        if (added || refreshed) { await saveMeta(); renderTabs(); log("restored " + added + " / refreshed " + refreshed + " project(s) from disk", "d"); }
       } catch { /* */ }
       await refreshTemplates();  // pull user/fetched templates into the New menu
+      // When the lean tab regains focus (e.g. after editing the same project in the
+      // heavy editor via "open in heavy"), pull a newer on-disk copy of the CURRENT
+      // project back in — otherwise the stale in-memory `proj` would clobber the
+      // heavy-editor edits on the next local save. Guarded so an in-flight local
+      // mirror (bridgeSave) isn't overwritten, and only reloads when disk is newer.
+      window.addEventListener("focus", async () => {
+        if (!bridgeOn || !proj || bridgeSaving || bridgePending) return;
+        try {
+          const disk = await apiFetch("api/projects").then((r) => (r.ok ? r.json() : null));
+          const dp = (disk || []).find((x) => x && x.id === proj.id);
+          if (dp && (dp.updatedAt || 0) > (proj.updatedAt || 0)) {
+            await dbPut(P_STORE, dp.id, dp);
+            await loadProject(dp.id);
+            log("reloaded '" + dp.name + "' — newer copy from disk (heavy editor)", "d");
+          }
+        } catch { /* offline — ignore */ }
+      });
     } catch { /* not in-client */ }
   })();
   async function loadToClient() {
-    await build();
+    // Only ship a FRESH build: if this build failed, don't fall back to the last
+    // successful artifact (that silently reverts the client to stale code while the
+    // log shows "build failed" then "loaded into client").
+    const ok = await build();
+    if (!ok) return;
     const b = currentBuild();
     if (!b) return;
     const res = await apiFetch("api/load", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: proj.name, mjs: b.code, debug: debugOn }) }).then((r) => r.json());
@@ -1365,6 +1425,15 @@ require(["vs/editor/editor.main"], async () => {
   $("toggleAux").classList.toggle("on", showAux);
   $("rename").onclick = async () => { const n = prompt("Project name:", proj.name); if (!n) return; proj.name = n; await saveProject(); renderTabs(); };
   $("share").onclick = shareProject;
+
+  // Flush any pending debounced save when the page is hidden/unloaded — in the CEF
+  // overlay the window can be dismissed with a key mid-typing-burst, and a pure
+  // 300 ms debounce would otherwise drop everything since the last pause. pagehide
+  // fires more reliably than beforeunload in CEF; visibilitychange covers the rest.
+  const flushOnExit = () => { if (saveTimer) flushSave(); };
+  window.addEventListener("pagehide", flushOnExit);
+  window.addEventListener("beforeunload", flushOnExit);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushOnExit(); });
 
   setStatus("ready");
   log("ready — " + meta.ids.length + " project(s), " + CATEGORIES.length + " templates", "d");

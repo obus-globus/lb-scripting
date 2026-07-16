@@ -1,18 +1,5 @@
 # lb-script-template-js
 
-> [!IMPORTANT]
-> **Superseded — use [`lb-script-template`](https://github.com/obus-globus/lb-script-template).**
-> The plain-JavaScript, no-build path is a first-class part of the main starter:
-> drop a `.js` in `src/`, add `// @ts-check`, and load it directly — you don't
-> have to run the build or write any TypeScript. The main starter just *also*
-> offers a build, multi-file bundling, hot-reload + a debugger, and opt-in
-> bytecode injection if you ever want them. All of this repo's examples (incl.
-> `boat-phase.js`) live there.
->
-> This repo is kept for reference but no longer developed.
-
----
-
 A **minimal, plain-JavaScript** starting point for a [LiquidBounce](https://liquidbounce.net)
 (nextgen, Minecraft 1.21+) script. **No build step, no TypeScript** — just write a
 `.js` file and load it into the client. You still get full editor support
@@ -23,8 +10,11 @@ A **minimal, plain-JavaScript** starting point for a [LiquidBounce](https://liqu
 
 ## Quick start
 
+Pick **Plain JS** from the editor's **+ new** picker, or copy this
+`templates/plain-js/` directory out to a standalone folder:
+
 ```bash
-git clone <this-repo> my-script && cd my-script
+cp -r templates/plain-js my-script && cd my-script
 npm install     # pulls the types so the editor can autocomplete (no build, no tooling at runtime)
 ```
 
@@ -80,7 +70,7 @@ npm run typecheck
 ```
 src/
   main.js            your script (starter — a tiny module)
-  examples/          small plain-JS examples (hello-world, jump-counter, …)
+  examples/          small plain-JS examples (hello-world, typed-java, …)
 jsconfig.json        wires the types in for the editor
 package.json         the only dependency is the types package
 ```
@@ -91,9 +81,10 @@ Under `src/examples/` (each is a standalone, `// @ts-check`-clean script):
 
 ```
 hello-world.js   the basics — registerScript / registerModule / a Setting
-jump-counter.js  module-local state across enable / playerJump / disable
-nearest-mob.js   querying the world for entities
-timed-pinger.js  a repeating timer
+typed-java.js    getting type safety on raw Java.type(...) classes in plain JS
+                 via a one-line JSDoc cast against the @wunk types
+hud-inject.js    add a custom, draggable element to LiquidBounce's HUD editor
+                 at runtime, from a userscript (no client patch)
 boat-phase.js    a real community script (ported) that drops into raw Minecraft
                  classes via Java.type(...) — packets, the boat Entity, key
                  state. Shows what the checker does and doesn't see, and how a
@@ -102,6 +93,6 @@ boat-phase.js    a real community script (ported) that drops into raw Minecraft
 
 ---
 
-That's it. The types come from `@wunk/lb-script-api-types` on npm; `^0.38.1`
+That's it. The types come from `@wunk/lb-script-api-types` on npm; `^0.38.4`
 tracks the LiquidBounce 0.38 line (bump it for a newer LB build). The types are
 derived from LiquidBounce and are licensed GPL-3.0-or-later.

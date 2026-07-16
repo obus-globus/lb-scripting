@@ -55,8 +55,8 @@ above wins.
 ## 0. Problem & goal
 
 Today templates are **build-time-baked, read-only, lean-only**: `gen-templates.mjs`
-reads the four on-disk projects in `templates/` (`default-ts`, `plain-js`,
-`starter-ts`, `inject-ts`) into `apps/editor/public/templates.json` (~336 KB,
+reads the three on-disk projects in `templates/` (`default-ts`, `plain-js`,
+`inject-ts`) plus the in-repo `lb-ide-host` into `apps/editor/public/templates.json` (~336 KB,
 each template's files inlined as strings); lean `fetch`es it at startup and the
 "+ new" menu lists them. Heavy has **no** template system (it provisions an
 existing project from the bridge).
@@ -86,8 +86,8 @@ plain static web deploy only tier 1 exists (graceful — the manager UI shows
 
 **Merge rule:** New menu lists tier1 ∪ tier2/3, keyed by `id`, enumerated **at
 runtime** from `templates.json` + the host (NOT a hardcoded bundled list — note the
-bundled set is whatever `gen-templates.mjs` emits, currently 5 categories incl.
-`lb-ide-host`, not 4). A user/fetched template with the same id as a bundled one
+bundled set is whatever `gen-templates.mjs` emits, currently 4 categories incl.
+`lb-ide-host`). A user/fetched template with the same id as a bundled one
 **shadows** it (visible "(custom)" / source badge). Deleting a shadowing user
 template reveals the bundled one again.
 

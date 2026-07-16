@@ -52,10 +52,10 @@ Load the built file into LiquidBounce:
 
 Drop a `.js` file in `src/`, add `// @ts-check` at the top if you want the
 editor to type-check it, and load it directly into LiquidBounce. No transpile
-needed. See [`src/examples/hello-world.js`](src/examples/hello-world.js) for the
-basics, and [`src/examples/boat-phase.js`](src/examples/boat-phase.js) for a
-real-world community script (raw `Java.type(...)` packet sending, fully
-`@ts-check`ed).
+needed. Plain-JS examples ship in the separate **Plain JS** template
+(`templates/plain-js/src/examples/`): `hello-world.js` for the basics, and
+`boat-phase.js` for a real-world community script (raw `Java.type(...)` packet
+sending, fully `@ts-check`ed).
 
 ```js
 // @ts-check
@@ -152,8 +152,8 @@ one-off run (precedence: env > `lbdev.config.json` > default).
 script with the GraalJS inspector on that port — the client logs
 `Debugger listening on ws://127.0.0.1:9229/main.mjs`. The build emits inline
 source maps, so breakpoints land in your `.ts`. Attach with either:
-- **VS Code** — the bundled `.vscode/launch.json` ("Attach to LiquidBounce
-  script (GraalJS inspect)"); or
+- **VS Code** — add a "Node.js: Attach" config to `.vscode/launch.json`
+  pointing at port `9229`; or
 - **Chrome** — open the `devtools://…?ws=127.0.0.1:9229/main.mjs` URL the client prints.
 
 Breakpoints, stepping, and local-variable inspection work in code that runs on
@@ -213,10 +213,10 @@ stray string. There's also a declarative, module-bound form
 (`Inject.module(mod, [...])` — applied on enable, removed on disable) and a
 typed-target facade that checks method names against the real JVM class.
 
-**Examples** live in [`src/examples/inject/`](src/examples/inject/):
-`inject-demo` (toggleable module), `always-on`, `mixin-style` (declarative),
-`typed-targets` (method names checked vs the JVM type). The roadmap for deeper
-type integration is in [`docs/inject-ideas.md`](docs/inject-ideas.md).
+**Examples** for injection ship in the separate **Inject (TS)** template
+(`templates/inject-ts/src/examples/`): `always-on`, `mixin-style` (declarative),
+and `typed-targets` (method names checked vs the JVM type). Start from that
+template if injection is your main use case.
 
 **Deploying an inject script — two options:**
 
@@ -235,9 +235,8 @@ Either way, injection needs instrumentation — a `-javaagent:…/nf-inject-agen
 at launch (any JRE) or a JDK runtime like GraalVM (self-attaches). See the
 [lb-inject README](https://github.com/obus-globus/lb-inject).
 
-**Don't need it?** Delete `src/examples/inject/`, `vendor/`,
-`types/lb-inject.d.ts`, and `docs/inject-ideas.md` — nothing else references
-them.
+**Don't need it?** Delete `vendor/` and `types/lb-inject.d.ts` — nothing else
+references them.
 
 ---
 
@@ -246,9 +245,8 @@ them.
 ```
 src/                 your scripts (.ts and/or .js)
   main.ts            the starter — a tiny "JumpLogger" module
-  examples/          small, focused examples (clicker, pinger, imports, …)
+  examples/          small, focused examples (jump-counter, pinger, imports, …)
     multi-file/      a script split across files (bundled into one .mjs)
-    inject/          opt-in bytecode-injection examples (lb-inject)
 scripts/
   build.mjs          the build (esbuild bundle + JVM-import + lb-inject plugins + --dev deploy)
   setup-references.mjs  clone LB + decompile MC into references/ (npm run setup:references)
@@ -258,8 +256,6 @@ types/
   lb-inject.d.ts     typed `Inject` module (only needed if you use injection)
 vendor/lib/          the runnable lb-inject library (only needed if you use injection)
 lbdev.config.example.json  copy to lbdev.config.json (gitignored) for `npm run dev`
-.vscode/            launch.json (debugger) + recommended extensions/settings
-.editorconfig        editor-agnostic formatting rules
 tsconfig.json        wires the types in; strict mode; allowJs
 dist/                build output (gitignored)
 references/          optional decompiled LB+MC sources (gitignored)

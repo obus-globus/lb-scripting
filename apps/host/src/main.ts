@@ -11,7 +11,7 @@
 // (copy the editor dist contents there — see host/README.md). Then `.ide`.
 
 import { openEditorScreen, closeEditorScreen } from "./cef";
-import { startServer, serverToken } from "./server";
+import { startServer, stopServer, serverToken } from "./server";
 import { scriptsRoot, unloadByName } from "./scriptLoader";
 
 const PORT = 8791;                       // localhost only
@@ -47,6 +47,12 @@ script.registerModule(
     });
   },
 );
+
+// On disable/unload (fired by `.script reload`), close the listening socket so the
+// bound port is freed — otherwise the reloaded context hits BindException and the
+// IDE reports "could not start the local server" until a client restart. Reset
+// serverUp so the next `.ide` re-binds cleanly.
+script.on("disable", () => { try { closeEditorScreen(); } catch { /* */ } try { stopServer(); } catch { /* */ } serverUp = false; });
 
 // registerCommand is typed to GraalVM's `Value`; pass a plain object via a loose
 // cast (the same shape lb-nodeflow uses).

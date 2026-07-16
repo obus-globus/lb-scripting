@@ -20,6 +20,9 @@ export function createBridge(o = {}) {
 }
 
 function createHttpBridge({ base = "", token = "", fetchImpl = fetch } = {}) {
+  // Paths below are slash-less ("api/…"), so a non-empty absolute base must end
+  // in "/" or it produces "http://host:8900api/ping". Normalize instead of trusting the caller.
+  if (base && !base.endsWith("/")) base += "/";
   const call = (p, opts = {}) => fetchImpl(base + p, { ...opts, headers: { ...(opts.headers || {}), "X-IDE-Token": token } });
   const json = (p, opts) => call(p, opts).then((r) => r.json());
   const post = (p, b) => json(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
@@ -61,7 +64,7 @@ function createHttpBridge({ base = "", token = "", fetchImpl = fetch } = {}) {
 function createWsBridge({ base = "", token = "", WebSocketImpl } = {}) {
   const WS = WebSocketImpl || (typeof WebSocket !== "undefined" ? WebSocket : null);
   if (!WS) throw new Error("createBridge(ws): no WebSocket implementation available");
-  let ws = null, ready = null, nextId = 1;
+  let ws = null, ready = null, nextId = 1, subscribed = false;
   const pending = new Map();      // id -> { resolve, reject }
   const logCbs = new Set();
 
@@ -72,7 +75,9 @@ function createWsBridge({ base = "", token = "", WebSocketImpl } = {}) {
       ws.onopen = () => ws.send(JSON.stringify({ t: "hello", token }));
       ws.onmessage = (ev) => {
         let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : String(ev.data)); } catch { return; }
-        if (m.t === "hello") { m.ok ? resolve() : reject(new Error(m.error || "auth failed")); return; }
+        // Replay the log subscription on every (re)connect — a dropped socket otherwise
+        // leaves logCbs registered but no server-side forwarding, silently killing the log stream.
+        if (m.t === "hello") { if (m.ok) { if (subscribed) { try { ws.send(JSON.stringify({ t: "sub" })); } catch { /* */ } } resolve(); } else reject(new Error(m.error || "auth failed")); return; }
         if (m.t === "res") { const p = pending.get(m.id); if (p) { pending.delete(m.id); m.ok ? p.resolve(m.result) : p.reject(new Error(m.error || "bridge error")); } return; }
         if (m.t === "log") { for (const cb of logCbs) { try { cb(m.line); } catch { /* */ } } return; }
       };
@@ -87,7 +92,10 @@ function createWsBridge({ base = "", token = "", WebSocketImpl } = {}) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ t: "req", id, op, args: args || {} }));
+      // If the socket died between connect() and here, ws.send throws — drop the pending
+      // entry now instead of leaking it until the next close event.
+      try { ws.send(JSON.stringify({ t: "req", id, op, args: args || {} })); }
+      catch (e) { pending.delete(id); reject(e instanceof Error ? e : new Error("ws send failed")); }
     });
   }
   return {
@@ -104,8 +112,9 @@ function createWsBridge({ base = "", token = "", WebSocketImpl } = {}) {
     repl: (code, opts = {}) => send("repl", { code, userGesture: opts.userGesture }),
     subscribeLog: (cb) => {
       logCbs.add(cb);
+      subscribed = true;   // remembered so connect() re-sends {t:"sub"} after any reconnect
       connect().then(() => ws.send(JSON.stringify({ t: "sub" }))).catch(() => { /* */ });
-      return () => { logCbs.delete(cb); if (!logCbs.size && ws && ready) { try { ws.send(JSON.stringify({ t: "unsub" })); } catch { /* */ } } };
+      return () => { logCbs.delete(cb); if (!logCbs.size) { subscribed = false; if (ws && ready) { try { ws.send(JSON.stringify({ t: "unsub" })); } catch { /* */ } } } };
     },
     close: () => { try { ws && ws.close(); } catch { /* */ } },
   };
