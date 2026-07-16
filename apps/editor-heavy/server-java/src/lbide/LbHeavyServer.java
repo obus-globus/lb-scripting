@@ -135,6 +135,7 @@ public final class LbHeavyServer {
             case "/api/template/save": writeJson(out, 200, ops.saveTemplate(Json.obj(Json.parse(body)))); return;
             case "/api/template/delete": writeJson(out, 200, ops.deleteTemplate(Json.str(Json.obj(Json.parse(body)).get("id")))); return;
             case "/api/save": writeJson(out, 200, ops.save(Json.obj(Json.parse(body)))); return;
+            case "/api/project/delete": writeJson(out, 200, ops.deleteProject(Json.str(Json.obj(Json.parse(body)).get("id")))); return;
             case "/api/load": {
                 Map<String, Object> a = Json.obj(Json.parse(body));
                 if (!Json.bool(a.get("userGesture"))) { writeJson(out, 403, mapOf("ok", false, "error", "load requires an explicit user action")); return; }
@@ -230,6 +231,7 @@ public final class LbHeavyServer {
             case "saveTemplate": return ops.saveTemplate(Json.obj(a.get("template")));
             case "deleteTemplate": return ops.deleteTemplate(Json.str(a.get("id")));
             case "save": return ops.save(Json.obj(a.get("project")));
+            case "deleteProject": return ops.deleteProject(Json.str(a.get("id")));
             case "load":
                 if (!Json.bool(a.get("userGesture"))) throw new RuntimeException("load requires an explicit user action");
                 return ops.load(Json.str(a.get("name")), Json.str(a.get("mjs")), Json.bool(a.get("debug")));

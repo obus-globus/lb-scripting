@@ -41,6 +41,8 @@ function createHttpBridge({ base = "", token = "", fetchImpl = fetch } = {}) {
     deleteTemplate: (id) => post("api/template/delete", { id }),
     /** Resolves to parsed JSON ({ok,id}) — same shape as the WS transport. */
     save: (project) => post("api/save", project),
+    /** Delete a persisted project by id → {ok, deleted}. */
+    deleteProject: (id) => post("api/project/delete", { id }),
     // load/repl run code in the client; `userGesture` flags an explicit user action
     // (the server may require it). Forwarded on both transports.
     load: ({ name, mjs, debug, userGesture }) => post("api/load", { name, mjs, debug, userGesture }),
@@ -108,6 +110,7 @@ function createWsBridge({ base = "", token = "", WebSocketImpl } = {}) {
     saveTemplate: (tmpl) => send("saveTemplate", { template: tmpl }),
     deleteTemplate: (id) => send("deleteTemplate", { id }),
     save: (project) => send("save", { project }),
+    deleteProject: (id) => send("deleteProject", { id }),
     load: ({ name, mjs, debug, userGesture }) => send("load", { name, mjs, debug, userGesture }),
     repl: (code, opts = {}) => send("repl", { code, userGesture: opts.userGesture }),
     subscribeLog: (cb) => {

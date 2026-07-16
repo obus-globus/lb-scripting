@@ -274,6 +274,15 @@ export function startServer(opts: ServerOpts): boolean {
         } catch { writeText(outs, 400, "Bad Request", MIME.json, JSON.stringify({ ok: false })); }
         sock.close(); return;
       }
+      if (method === "POST" && path === "/api/project/delete") {
+        try {
+          const id = tplId((JSON.parse(body) as { id?: unknown }).id);  // same single-segment id charset as save
+          if (!id) { writeText(outs, 400, "Bad Request", MIME.json, JSON.stringify({ ok: false })); sock.close(); return; }
+          const del = (Files.deleteIfExists as (x: unknown) => boolean)((projDir as { resolve(s: string): unknown }).resolve(id + ".json"));
+          writeText(outs, 200, "OK", MIME.json, JSON.stringify({ ok: true, deleted: del }));
+        } catch { writeText(outs, 400, "Bad Request", MIME.json, JSON.stringify({ ok: false })); }
+        sock.close(); return;
+      }
       // --- template store (lb-ide/templates/): list / get / save / delete ---
       if (method === "GET" && path === "/api/templates") { writeText(outs, 200, "OK", MIME.json, JSON.stringify(readTemplates())); sock.close(); return; }
       if (method === "POST" && path === "/api/template/save") {

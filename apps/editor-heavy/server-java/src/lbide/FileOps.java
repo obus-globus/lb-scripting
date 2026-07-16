@@ -112,6 +112,15 @@ final class FileOps implements Ops {
         return r;
     }
 
+    @Override public Map<String, Object> deleteProject(String id) {
+        String sid = sanitizeId(id);
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (sid.isEmpty()) { r.put("ok", false); r.put("error", "bad project id"); return r; }
+        try { boolean del = Files.deleteIfExists(projDir.resolve(sid + ".json")); log.accept("deleteProject " + sid); r.put("ok", true); r.put("deleted", del); }
+        catch (IOException e) { r.put("ok", false); r.put("error", e.getMessage()); }
+        return r;
+    }
+
     @Override public Map<String, Object> load(String name, String mjs, boolean debug) {
         lastLoad = new LinkedHashMap<>();
         lastLoad.put("name", name);

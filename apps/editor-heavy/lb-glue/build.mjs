@@ -32,4 +32,8 @@ await build({
 const editorPub = join(repo, "apps/editor/node_modules/esbuild-wasm/esbuild.wasm");
 cpSync(editorPub, join(dist, "esbuild.wasm"));
 cpSync(join(repo, "apps/editor/public/lb-inject-bundled.js"), join(dist, "lb-inject-bundled.js"));
-console.log("built dist/extension.js + staged esbuild.wasm, lb-inject-bundled.js");
+// Bundled templates (default-ts/plain-js/inject-ts/lb-ide-host) for "LB: New Project
+// from Template" — the same generated artifact the lean editor bakes in. User/fetched
+// templates are merged in at runtime from the bridge's templates().
+cpSync(join(repo, "apps/editor/public/templates.json"), join(dist, "templates.json"));
+console.log("built dist/extension.js + staged esbuild.wasm, lb-inject-bundled.js, templates.json");

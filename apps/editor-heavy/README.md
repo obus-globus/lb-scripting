@@ -18,7 +18,10 @@ host/         the static deploy build (build-static.mjs) + a dev-only node host
               that serves the vscode-web bundle under COI. See host/DEPLOY.md.
 lb-glue/      web extension: builds the project via @lb-ide/core (esbuild-wasm
               in-thread, survives COEP) and talks to the host bridge. Adds the
-              in-client dev loop (build & run, hot-reload, REPL, log, debug).
+              in-client dev loop (build & run, hot-reload, REPL, log, debug) plus
+              project/template management at parity with the lean editor — new
+              from template (bundled + user templates), open, save-as-template,
+              rename, duplicate, delete (Command Palette: "LB: …").
 lb-fs/        web extension: an `lbfs:/` FileSystemProvider that provisions a
               workspace from the bridge and mirrors writes back.
 server-java/  a dependency-free (JDK-only) server that serves the bundle under

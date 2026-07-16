@@ -19,6 +19,7 @@ interface Ops {
     Map<String, Object> saveTemplate(Map<String, Object> tmpl);   // {ok, id}
     Map<String, Object> deleteTemplate(String id);                // {ok, deleted}
     Map<String, Object> save(Map<String, Object> project);        // {ok, id}
+    Map<String, Object> deleteProject(String id);                 // {ok, deleted}
     Map<String, Object> load(String name, String mjs, boolean debug); // {ok, loaded, enabled, debugPort?}
     Map<String, Object> repl(String code);                        // {ok, result}
 }
