@@ -21,7 +21,8 @@ lb-glue/      web extension: builds the project via @lb-ide/core (esbuild-wasm
               in-client dev loop (build & run, hot-reload, REPL, log, debug) plus
               project/template management at parity with the lean editor — new
               from template (bundled + user templates), open, save-as-template,
-              rename, duplicate, delete (Command Palette: "LB: …").
+              rename, duplicate, delete, and per-project JVM type registries
+              (Java.type string typing) (Command Palette: "LB: …").
 lb-fs/        web extension: an `lbfs:/` FileSystemProvider that provisions a
               workspace from the bridge and mirrors writes back.
 server-java/  a dependency-free (JDK-only) server that serves the bundle under

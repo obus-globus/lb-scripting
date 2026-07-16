@@ -362,6 +362,40 @@ export function activate(context) {
     } catch (e) { vscode.window.showErrorMessage("LB Delete failed: " + (e && e.message || e)); }
   });
 
+  // JVM type registries — pick which Java.type("…") string-literal registries this
+  // project uses (LiquidBounce / ViaVersion), the same per-project lbbuild.config.json
+  // `jvmTypes` field the lean editor's checkboxes write. lb-fs provisions the matching
+  // registry .d.ts on load, so a reload applies the change. User-friendly multi-select.
+  reg("lb.jvmTypes", async () => {
+    const folders = vscode.workspace.workspaceFolders;
+    if (!folders || !folders.length) { vscode.window.showErrorMessage("LB JVM Types: no workspace open"); return; }
+    const cfgUri = vscode.Uri.joinPath(folders[0].uri, BUILD_FILE);
+    let cfg = {};
+    try { cfg = JSON.parse(dec.decode(await vscode.workspace.fs.readFile(cfgUri))); } catch { /* none/invalid → start fresh */ }
+    const raw = cfg.jvmTypes;
+    const cur = new Set(Array.isArray(raw) ? raw : (typeof raw === "string" && raw !== "off" ? [raw] : []));
+    const OPTIONS = [
+      { key: "lb", label: "LiquidBounce", detail: 'Type Java.type("net.ccbluex…") strings (~2.6k classes)' },
+      { key: "via", label: "ViaVersion / VFP", detail: 'Type Java.type("com.viaversion…") strings' },
+    ];
+    const picks = await vscode.window.showQuickPick(
+      OPTIONS.map((o) => ({ label: o.label, detail: o.detail, key: o.key, picked: cur.has(o.key) })),
+      { canPickMany: true, placeHolder: "JVM type registries for this project — off unless a script reaches into that namespace" });
+    if (!picks) return; // cancelled (leave config untouched)
+    const next = picks.map((p) => p.key);
+    if (JSON.stringify(next) === JSON.stringify([...cur])) return; // unchanged
+    cfg.jvmTypes = next;
+    try { await vscode.workspace.fs.writeFile(cfgUri, new TextEncoder().encode(JSON.stringify(cfg, null, 2) + "\n")); }
+    catch (e) { vscode.window.showErrorMessage("LB JVM Types: could not write " + BUILD_FILE + ": " + (e && e.message || e)); return; }
+    // lb-fs mirrors the write to the host on a 600ms debounce, and a reload re-provisions
+    // FROM the host — so wait out the debounce before offering reload, or the reload could
+    // read the stale config and not apply the change.
+    await new Promise((r) => setTimeout(r, 800));
+    const choice = await vscode.window.showInformationMessage(
+      "LB: JVM type registries set to [" + (next.join(", ") || "none") + "]. Reload to apply.", "Reload Window");
+    if (choice === "Reload Window") await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  });
+
   // Headless self-test only (off by default): fire buildAndRun once so a probe can observe it.
   if (vscode.workspace.getConfiguration("lb").get("selfTestOnStartup", false)) {
     setTimeout(() => vscode.commands.executeCommand("lb.buildAndRun"), 3000);

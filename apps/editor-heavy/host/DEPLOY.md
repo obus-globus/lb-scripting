@@ -52,6 +52,15 @@ cd apps/editor-heavy/host
 # 1) barrel typings from the lean editor's PINNED @wunk closure (version-locked)
 node ../../../packages/lb-ide-core/scripts/gen-barrel.mjs \
   --bundle ../../editor/public/typings-bundle.json --out "$(pwd)/typings/barrel.d.ts"
+# 1b) OPT-IN Java.type registries — one self-contained .d.ts each (--ambient "" keeps the
+#     registry index as a declare-module block, so no ambient.d.ts sidecar is written and
+#     the main barrel's ambient.d.ts is not clobbered). lb-fs seeds these into a project
+#     only when its lbbuild.config.json `jvmTypes` opts in; enable per project via the
+#     "LB: JVM Type Registries" command. Keys must match lb-fs's JVM_REGISTRIES map.
+node ../../../packages/lb-ide-core/scripts/gen-barrel.mjs \
+  --bundle ../../editor/public/typings-registry-lb.json --ambient "" --out "$(pwd)/typings/registry-lb.d.ts"
+node ../../../packages/lb-ide-core/scripts/gen-barrel.mjs \
+  --bundle ../../editor/public/typings-via.json --ambient "" --out "$(pwd)/typings/registry-via.d.ts"
 # 2) build the static dist for the deploy path prefix (Caddy handle_path strips it)
 LB_BASE_PATH=/liquid-ide node build-static.mjs
 ```
