@@ -30,7 +30,9 @@ globalThis.__NF_TOAST_CLASS_B64 = "yv66vgAAAEEAhAgAAgEABElORk8IAAQBAAAIAAYBAAVFU
 //      the bundled attacher to attach + loadAgent at runtime
 //   3. neither -> throws with guidance.
 // The injected bytecode is bootstrap-only:
-//   ((Runnable) System.getProperties().get("nf.hook.<id>")).run()
+//   INVOKESTATIC NfHolder.fire(<id>)   // NfHolder.hooks.get(id).run(), bootstrap-loaded
+// (NfHolder is the bootstrap-loaded holder; keeping the dispatch off System.getProperties()
+//  avoids putting non-String objects there, which breaks String→String consumers like Gradle.)
 
 (function () {
     const VERSION = "1.1.0";
@@ -88,7 +90,6 @@ globalThis.__NF_TOAST_CLASS_B64 = "yv66vgAAAEEAhAgAAgEABElORk8IAAQBAAAIAAYBAAVFU
         quiet: false,
         /** @type {Record<string, { tr: any, id: number, internal: string }>} */
         _handles: {},
-        _n: 0,
 
         // Notify the user. severity ∈ "INFO" | "SUCCESS" | "ERROR" (default "INFO").
         // Posts a chat message + a LiquidBounce toast, and — because neither is
@@ -221,7 +222,12 @@ globalThis.__NF_TOAST_CLASS_B64 = "yv66vgAAAEEAhAgAAgEABElORk8IAAQBAAAIAAYBAAVFU
         inject(className, method, position, hook, invokeTarget) {
             this.ensure();
             const H = holder();
-            const id = ++this._n;
+            // Allocate the id from JVM-global shared state (NfHolder.nextId), NOT a
+            // per-context counter — H.hooks and the injected fire(<id>) dispatch are
+            // JVM-global, so a per-Inject counter (restarting at 1 in every script
+            // context / after a reload) would collide across scripts and let them
+            // overwrite or steal each other's hooks.
+            const id = H.nextId.incrementAndGet();
             const runnable = (typeof hook === "function") ? new RunnableAdapter({ run: hook }) : hook;
             H.hooks.put(Integer_.valueOf(id), runnable);
             const internal = ("" + className).replace(/\./g, "/");
@@ -229,6 +235,14 @@ globalThis.__NF_TOAST_CLASS_B64 = "yv66vgAAAEEAhAgAAgEABElORk8IAAQBAAAIAAYBAAVFU
             if (invokeTarget) {
                 const s = ("" + invokeTarget).replace(/\//g, ".");
                 const dot = s.lastIndexOf(".");
+                // A target must be "owner.member" (e.g. "net.minecraft.client.Minecraft.getFps").
+                // Without a dot we'd mangle it into garbage (owner = string-minus-last-char)
+                // that silently matches no call/field site and yields a hook that never fires,
+                // so reject it up front. The hook is already registered — drop it before throwing.
+                if (dot < 0) {
+                    H.hooks.remove(Integer_.valueOf(id));
+                    throw new Error("nf-inject: invokeTarget must be \"owner.member\" (got \"" + invokeTarget + "\")");
+                }
                 tOwner = s.slice(0, dot).replace(/\./g, "/");
                 tName = s.slice(dot + 1);
             }
@@ -294,9 +308,14 @@ globalThis.__NF_TOAST_CLASS_B64 = "yv66vgAAAEEAhAgAAgEABElORk8IAAQBAAAIAAYBAAVFU
         always(key, decls) {
             const sentinel = "nf.always." + VERSION + "." + key;
             if (System_.getProperty(sentinel) !== null) return [];
+            // Set the sentinel BEFORE installing. If a decl throws part-way, the ids
+            // it already installed are JVM-global and can't be undone from this
+            // context; setting the sentinel first means a retry returns [] instead of
+            // re-installing the partial set on top (double-firing hooks) — the exact
+            // duplicate-stacking the sentinel exists to prevent.
+            System_.setProperty(sentinel, "true");
             const inject = /** @type {(...a: any[]) => InjectHandle} */ (this.inject.bind(this));
             const handles = decls.map((d) => inject(...declToArgs(d)));
-            System_.setProperty(sentinel, "true");
             return handles;
         },
     };

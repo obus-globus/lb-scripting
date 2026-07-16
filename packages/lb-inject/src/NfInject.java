@@ -47,6 +47,11 @@ public final class NfInject {
         final int id = ((Number) a[4]).intValue();
         final String tOwner = (String) a[5];
         final String tName = (String) a[6];
+        // Count the sites we actually patch. A method or invoke/field target that
+        // doesn't exist in this MC version transforms cleanly but emits zero fire()
+        // calls, leaving a hook that silently never runs; we detect the zero below
+        // and fail loudly instead of returning a dead handle.
+        final int[] hits = { 0 };
 
         ClassFileTransformer tr = new ClassFileTransformer() {
             @Override
@@ -61,6 +66,7 @@ public final class NfInject {
                         if (mv == null || !n.equals(method)) return mv;
                         return new MethodVisitor(Opcodes.ASM9, mv) {
                             private void fire() {
+                                hits[0]++;
                                 super.visitLdcInsn(Integer.valueOf(id));
                                 super.visitMethodInsn(Opcodes.INVOKESTATIC, "NfHolder", "fire", "(I)V", false);
                             }
@@ -96,6 +102,16 @@ public final class NfInject {
         } catch (Throwable ex) {
             inst.removeTransformer(tr);
             throw new RuntimeException(String.valueOf(ex));
+        }
+        // retransform runs transform() synchronously for an already-loaded class, so
+        // hits[0] is final here. Zero means nothing matched (bad method name, or an
+        // invoke/field target absent from the method body) -> a hook that would never
+        // fire. Undo and report rather than hand back a silently-dead handle.
+        if (hits[0] == 0) {
+            inst.removeTransformer(tr);
+            String target = (tOwner != null) ? " target " + tOwner + "." + tName : "";
+            throw new RuntimeException("no injection site matched for " + pos + " at "
+                + clazz + "." + method + target + " (method or target not found in this build)");
         }
         return tr;
     }
