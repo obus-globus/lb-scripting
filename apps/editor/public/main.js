@@ -290,6 +290,25 @@ function deleteFile(path) {
   if (proj.active) openFile(proj.active); else { editor.setModel(null); renderFiles(); renderFtabs(); }
   scheduleSave();
 }
+function renameFile(oldPath) {
+  const input = prompt("Rename file (path relative to project root):", oldPath);
+  if (input == null) return;
+  const newPath = input.replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!newPath || newPath === oldPath) return;
+  if (newPath in proj.files) { alert("A file already exists at " + newPath); return; }
+  // move content + dispose the old Monaco model (its URI encodes the old path; a fresh
+  // model is created lazily for the new path with the language from its new extension).
+  proj.files[newPath] = proj.files[oldPath]; delete proj.files[oldPath];
+  const m = models.get(oldPath); if (m) { m.dispose(); models.delete(oldPath); }
+  proj.openTabs = (proj.openTabs || []).map((p) => (p === oldPath ? newPath : p));
+  if (proj.aux) proj.aux = proj.aux.map((p) => (p === oldPath ? newPath : p));
+  if (preview && preview.kind === "file" && preview.path === oldPath) preview.path = newPath;
+  const wasActive = proj.active === oldPath;
+  if (wasActive) proj.active = newPath;
+  ensureModel(newPath);
+  if (wasActive) openFile(newPath); else { renderFiles(); renderFtabs(); }
+  scheduleSave();
+}
 function deleteFolder(folderPath) {
   for (const p of Object.keys(proj.files)) if (p === folderPath || p.startsWith(folderPath + "/")) { delete proj.files[p]; const m = models.get(p); if (m) { m.dispose(); models.delete(p); } }
   proj.folders = (proj.folders || []).filter((f) => f !== folderPath && !f.startsWith(folderPath + "/"));
@@ -319,6 +338,7 @@ const SVG = {
   addFile: '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M9.5 1.1l3.4 3.4.1.4v9.6l-.5.5h-9l-.5-.5v-13l.5-.5h5.1l.4.1zM9 2H4v12h8V5H9.5L9 4.5V2zM8 7H7v2H5v1h2v2h1v-2h2V9H8V7z"/></svg>',
   addFolder: '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M14.5 4H8.7L7.5 2.6 7.1 2.5H1.5l-.5.5v10l.5.5h13l.5-.5V4.5l-.5-.5zM14 13H2V3.5h4.8l1.2 1.4.4.1H14V13zm-3.5-5H9V6.5H8V8H6.5v1H8v1.5h1V9h1.5V8z"/></svg>',
   trash: '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M10 3h3v1h-1v9.5l-.5.5h-7l-.5-.5V4H3V3h3V2l.5-.5h3l.5.5V3zM5 4v9h6V4H5zm2 1h1v7H7V5zm2 0h1v7H9V5z"/></svg>',
+  rename: '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M12.9 1.6l1.5 1.5.1.7-.4.6-8 8-.3.2-3 .8-.6-.6.8-3 .2-.3 8-8 .7-.1.7.1zM11.5 4L4 11.5l-.5 1.9 1.9-.5L12.9 5.4 11.5 4zm1-1.4l-.8.8 1.4 1.4.8-.8-1.4-1.4z"/></svg>',
   lib: '<svg viewBox="0 0 16 16"><path fill="#9aa0a6" d="M3 2h3.5l.5.5V13H3.5l-.5-.5v-10zm4.5 0H11l.5.5v10l-.5.5H8V2.5zM12 3.2l1.4.4.3.5-2 9-.4.3-1-.3.3-1.4z"/></svg>',
 };
 function fileIcon(name) {
@@ -381,7 +401,10 @@ function renderFiles() {
       wrap.appendChild(tvRow({
         depth, twisty: "", iconHtml: fileIcon(f.name), label: f.name, isActive: !libView && f.path === proj.active, dim: isAux(f.path),
         onClick: () => openFile(f.path, { preview: true }), onDblClick: () => openFile(f.path),
-        actions: [{ title: "Delete", icon: SVG.trash, run: () => { if (confirm("Delete file " + f.path + "?")) deleteFile(f.path); } }],
+        actions: [
+          { title: "Rename", icon: SVG.rename, run: () => renameFile(f.path) },
+          { title: "Delete", icon: SVG.trash, run: () => { if (confirm("Delete file " + f.path + "?")) deleteFile(f.path); } },
+        ],
       }));
     }
   };
