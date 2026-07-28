@@ -82,6 +82,11 @@ esbuild-wasm) and loads it into the running LiquidBounce client.
 
 ## 3. Reproduce recipes (exact)
 
+> **`vscode-build` now lives on the storage box** (moved 2026-07-28 to reclaim
+> root-disk space). Restore it before running anything below — see
+> [`../STORAGE.md`](../STORAGE.md). The paths in this section assume it's back at
+> `/home/clawd/obus/vscode-build`.
+
 **Node:** the from-source build needs **node 24.15** (system is 24.14); use
 `/home/clawd/obus/vscode-build/.build/node/v24.15.0/linux-x64/node`. Prepend its
 dir to PATH so child processes use it.
@@ -333,10 +338,13 @@ trust boundary (documented in code), and webview isolation under a shared-domain
 
 ## 6. Key paths / artifacts
 
-- `/home/clawd/obus/vscode-build` — the microsoft/vscode 1.125.0 from-source tree
-  (~8.4 GB, OUTSIDE the repo). `gulp` tasks, `.build/node/v24.15.0`, `lb-barrel`
+- `/mnt/storagebox/projects/vscode-build/vscode-build.tar.zst` — the microsoft/vscode
+  1.125.0 from-source tree, **archived to the storage box 2026-07-28** (1.7 GB /
+  104k files → a 299 MB zstd archive; was at `/home/clawd/obus/vscode-build`,
+  OUTSIDE the repo). `gulp` tasks, `.build/node/v24.15.0`, `lb-barrel`
   (barrel test workspace), `lb-ws2` (the 6035-file closure source), `gen-barrel.mjs`,
   `gen-bundle.mjs`, `profile-tsserver.mjs` (the CDP cold-start/probe profiler).
+  Restore instructions: [`../STORAGE.md`](../STORAGE.md).
 - `/home/clawd/obus/vscode-web` — the packaged heavy bundle (194 MB, **gitignored,
   reproducible** from §3).
 - `apps/vscode-web-source/` (untracked, on the spike branches) — de-risking
